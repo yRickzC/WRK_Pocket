@@ -126,7 +126,7 @@ jobs:
       - name: Export Android, Windows, macOS, Linux, and Web
         run: |
           mkdir -p build/android build/windows build/macos build/linux build/web
-          godot --headless --path . --export-release "Android" build/android/OPE_PocketGD.apk
+          godot --headless --path . --export-debug "Android" build/android/OPE_PocketGD.apk
           godot --headless --path . --export-release "Windows Desktop" build/windows/OPE_PocketGD.exe
           godot --headless --path . --export-release "macOS Desktop" build/macos/OPE_PocketGD.zip
           godot --headless --path . --export-release "Linux Desktop" build/linux/OPE_PocketGD.x86_64
