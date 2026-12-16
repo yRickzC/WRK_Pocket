@@ -8,6 +8,7 @@ Esqueleto inicial em Godot 4.7.2 para o projeto `OPE_PocketGD`. A cena inicial m
 - `main`: cada push incrementa Z sem publicar. O deploy de produção na raiz do GitHub Pages é manual pelo workflow **Build and deploy**.
 - O site junta `/` (produção) e `/demo/` (demonstração), mantendo só as branches `main` e `demo`.
 - Os builds ficam em **Actions → Build and deploy** por 90 dias.
+- Para publicar as páginas, habilite **Settings → Pages → Build and deployment → GitHub Actions** no repositório.
 
 ## Versões
 

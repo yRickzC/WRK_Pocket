@@ -59,6 +59,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install Android build tools
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.1" "cmdline-tools;latest" "cmake;3.10.2.4988404" "ndk;28.1.13356709"
@@ -175,14 +177,24 @@ jobs:
           retention-days: 90
 
       - name: Configure GitHub Pages
+        id: pages
         uses: actions/configure-pages@v5
+        continue-on-error: true
+
+      - name: Report GitHub Pages setup requirement
+        if: steps.pages.outcome != 'success'
+        run: |
+          echo "::error::Enable GitHub Pages with source GitHub Actions in Settings > Pages."
+          exit 1
 
       - name: Upload Pages bundle
+        if: steps.pages.outcome == 'success'
         uses: actions/upload-pages-artifact@v3
         with:
           path: build/site
 
       - name: Deploy Web demo and production
+        if: steps.pages.outcome == 'success'
         id: deployment
         uses: actions/deploy-pages@v4
         with:
