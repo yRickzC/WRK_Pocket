@@ -1,0 +1,193 @@
+name: Build and deploy
+
+on:
+  push:
+    branches:
+      - demo
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  bump_main:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Increment patch version for main
+        run: |
+          VERSION=$(python3 scripts/bump_version.py patch)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add project.godot export_presets.cfg
+          git commit -m "chore: bump main version to $VERSION [skip ci]"
+          git push origin HEAD:main
+
+  deploy:
+    if: github.ref == 'refs/heads/demo' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out selected branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Godot and export templates
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.7.2
+          use-dotnet: false
+          include-templates: true
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.1" "cmdline-tools;latest" "cmake;3.10.2.4988404" "ndk;28.1.13356709"
+
+      - name: Configure Android export
+        run: |
+          GODOT_ANDROID_KEYSTORE="$HOME/.local/share/godot/keystores/debug.keystore"
+          mkdir -p "$(dirname "$GODOT_ANDROID_KEYSTORE")"
+          keytool -genkeypair -noprompt -v \
+            -keystore "$GODOT_ANDROID_KEYSTORE" \
+            -storepass android -alias androiddebugkey -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -keyalg RSA -keysize 2048 -validity 10000
+          godot --headless --editor --path . --quit
+          SETTINGS=$(find "$HOME/.config/godot" -maxdepth 1 -type f -name 'editor_settings-*.tres' -print -quit)
+          python3 - "$SETTINGS" "$JAVA_HOME" "$ANDROID_HOME" "$GODOT_ANDROID_KEYSTORE" <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          settings_path = Path(sys.argv[1])
+          values = {
+              "export/android/java_sdk_path": sys.argv[2],
+              "export/android/android_sdk_path": sys.argv[3],
+              "export/android/debug_keystore": sys.argv[4],
+              "export/android/debug_keystore_pass": "android",
+          }
+          text = settings_path.read_text(encoding="utf-8")
+          for key, value in values.items():
+              setting = f"{key} = {json.dumps(value)}"
+              pattern = re.compile(rf"^{re.escape(key)}\s*=.*$", re.MULTILINE)
+              if pattern.search(text):
+                  text = pattern.sub(setting, text, count=1)
+              else:
+                  text += f"\n{setting}"
+          settings_path.write_text(text, encoding="utf-8")
+          PY
+
+      - name: Update project version
+        id: version
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$GITHUB_REF_NAME" == "main" ]]; then
+            VERSION=$(sed -n 's/^config\/version="\([^"]*\)"$/\1/p' project.godot)
+          else
+            VERSION=$(python3 scripts/bump_version.py --range "$EVENT_BEFORE" "$EVENT_SHA")
+          fi
+          if [[ "$GITHUB_REF_NAME" == "demo" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add project.godot export_presets.cfg
+            git commit -m "chore: bump demo version to $VERSION [skip ci]"
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          fi
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Import project resources
+        run: godot --headless --editor --path . --quit
+
+      - name: Export Android, Windows, macOS, Linux, and Web
+        run: |
+          mkdir -p build/android build/windows build/macos build/linux build/web
+          godot --headless --path . --export-release "Android" build/android/OPE_PocketGD.apk
+          godot --headless --path . --export-release "Windows Desktop" build/windows/OPE_PocketGD.exe
+          godot --headless --path . --export-release "macOS Desktop" build/macos/OPE_PocketGD.zip
+          godot --headless --path . --export-release "Linux Desktop" build/linux/OPE_PocketGD.x86_64
+          godot --headless --path . --export-release "Web" build/web/index.html
+
+      - name: Prepare the Pages site with demo and production routes
+        run: |
+          mkdir -p build/site
+          if [[ "$GITHUB_REF_NAME" == "demo" ]]; then
+            mkdir -p build/site/demo
+            cp -a build/web/. build/site/demo/
+            OTHER_BRANCH=main
+          else
+            cp -a build/web/. build/site/
+            OTHER_BRANCH=demo
+          fi
+          echo "$OTHER_BRANCH" > build/other-branch
+
+      - name: Check out the other deployment branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name == 'demo' && 'main' || 'demo' }}
+          path: other-branch
+
+      - name: Export the other branch Web page
+        run: |
+          OTHER_BRANCH=$(cat build/other-branch)
+          if [[ "$OTHER_BRANCH" == "main" ]]; then
+            OTHER_DEST=build/site
+          else
+            OTHER_DEST=build/site/demo
+          fi
+          mkdir -p "$OTHER_DEST"
+          godot --headless --editor --path other-branch --quit
+          godot --headless --path other-branch --export-release "Web" "$OTHER_DEST/index.html"
+
+      - name: Upload platform builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: OPE_PocketGD-${{ github.ref_name }}-v${{ steps.version.outputs.value }}
+          path: |
+            build/android/OPE_PocketGD.apk
+            build/windows/OPE_PocketGD.exe
+            build/macos/OPE_PocketGD.zip
+            build/linux/OPE_PocketGD.x86_64
+            build/web
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages bundle
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/site
+
+      - name: Deploy Web demo and production
+        id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
