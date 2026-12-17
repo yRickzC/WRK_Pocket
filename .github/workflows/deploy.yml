@@ -155,9 +155,9 @@ jobs:
         run: |
           OTHER_BRANCH=$(cat build/other-branch)
           if [[ "$OTHER_BRANCH" == "main" ]]; then
-            OTHER_DEST=build/site
+            OTHER_DEST="$GITHUB_WORKSPACE/build/site"
           else
-            OTHER_DEST=build/site/demo
+            OTHER_DEST="$GITHUB_WORKSPACE/build/site/demo"
           fi
           mkdir -p "$OTHER_DEST"
           godot --headless --editor --path other-branch --quit
