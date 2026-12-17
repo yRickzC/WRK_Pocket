@@ -22,13 +22,13 @@ func _input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventScreenTouch:
-		if event.pressed and _finger == -1:
+		if event.pressed and not event.canceled and _finger == -1:
 			var direction := _button_at(event.position)
 			if direction == Vector2i.ZERO:
 				return
 			_finger = event.index
 			_set_direction(direction, true)
-		elif not event.pressed and event.index == _finger:
+		elif (not event.pressed or event.canceled) and event.index == _finger:
 			reset()
 		else:
 			return
