@@ -11,6 +11,7 @@ const KEY_DIRECTIONS := {
 const STEP_SECONDS := 0.17
 const HOP_SECONDS := 0.26
 const TURN_SECONDS := 0.09
+const SHORT_VIEW_TILES := 10
 
 @onready var _map_view: TextureRect = $MapView
 @onready var _world: SubViewport = $WorldViewport
@@ -38,7 +39,6 @@ func _ready() -> void:
 	_camera.limit_right = Terrain.BOUNDS.end.x * Terrain.TILE_SIZE
 	_camera.limit_bottom = Terrain.BOUNDS.end.y * Terrain.TILE_SIZE
 	_update_world_positions()
-	_camera.force_update_scroll()
 	_direction_pad.visible = _has_mobile_controls()
 	_keyboard_hint.visible = not _direction_pad.visible
 	_direction_pad.direction_changed.connect(_on_touch_direction_changed)
@@ -58,25 +58,26 @@ func _has_mobile_controls() -> bool:
 
 
 func _layout_map() -> void:
-	var area := Rect2(Vector2.ZERO, size).grow(-24.0)
+	var shorter_side := minf(size.x, size.y)
+	if shorter_side <= 0.0:
+		return
+
+	# Use the same scale on each axis and reveal more of the map on the longer side.
+	var visible_pixels := SHORT_VIEW_TILES * Terrain.TILE_SIZE
+	var map_extent := Vector2(Terrain.BOUNDS.size * Terrain.TILE_SIZE)
+	var fit_map_scale := minf(map_extent.x / size.x, map_extent.y / size.y)
+	var view_scale := minf(visible_pixels / shorter_side, fit_map_scale)
+	_world.size = Vector2i((size * view_scale).round()).max(Vector2i.ONE)
+	_map_view.size = size
+	_camera.force_update_scroll()
+
 	if _direction_pad.visible:
 		var button_size := minf(size.x * 0.15, size.y * 0.14)
 		var pad_side := button_size * 3.0
 		# Leave room for system gestures along the phone's left and bottom edges.
-		var pad_margin := maxf(area.position.x, button_size * 0.7)
+		var pad_margin := maxf(24.0, button_size * 0.7)
 		_direction_pad.size = Vector2(pad_side, pad_side)
 		_direction_pad.position = Vector2(pad_margin, size.y - pad_margin - pad_side)
-		var inset := pad_side + pad_margin - area.position.x + 20.0
-		if size.x > size.y:
-			area.position.x += inset
-			area.size.x -= inset
-		else:
-			area.size.y -= inset
-	else:
-		area.size.y -= 36.0
-
-	_map_view.position = area.position
-	_map_view.size = area.size
 
 
 func _input(event: InputEvent) -> void:
