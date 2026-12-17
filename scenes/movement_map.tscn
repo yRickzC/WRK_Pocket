@@ -1,7 +1,9 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/movement_map.gd" id="1_map"]
 [ext_resource type="Script" path="res://scripts/direction_pad.gd" id="2_pad"]
+[ext_resource type="Script" path="res://scripts/test_terrain.gd" id="3_terrain"]
+[ext_resource type="Script" path="res://scripts/player_marker.gd" id="4_player"]
 
 [node name="MovementMap" type="Control"]
 layout_mode = 3
@@ -12,6 +14,26 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("1_map")
+
+[node name="MapView" type="TextureRect" parent="."]
+layout_mode = 0
+texture_filter = 1
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="WorldViewport" type="SubViewport" parent="."]
+disable_3d = true
+size = Vector2i(240, 160)
+
+[node name="Terrain" type="Node2D" parent="WorldViewport"]
+script = ExtResource("3_terrain")
+
+[node name="Player" type="Node2D" parent="WorldViewport"]
+script = ExtResource("4_player")
+
+[node name="Camera2D" type="Camera2D" parent="WorldViewport"]
+position_smoothing_enabled = false
 
 [node name="DirectionPad" type="Control" parent="."]
 layout_mode = 0

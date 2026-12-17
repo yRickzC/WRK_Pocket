@@ -1,11 +1,7 @@
 extends Control
 
-const BOARD := Rect2i(0, 0, 13, 8)
-const BLOCKED_CELLS := [
-	Vector2i(4, 2), Vector2i(4, 3), Vector2i(4, 4),
-	Vector2i(8, 4), Vector2i(9, 4), Vector2i(10, 4),
-	Vector2i(8, 5),
-]
+const Terrain := preload("res://scripts/test_terrain.gd")
+const PlayerMarker := preload("res://scripts/player_marker.gd")
 const KEY_DIRECTIONS := {
 	KEY_W: Vector2i.UP,
 	KEY_A: Vector2i.LEFT,
@@ -13,24 +9,36 @@ const KEY_DIRECTIONS := {
 	KEY_D: Vector2i.RIGHT,
 }
 const STEP_SECONDS := 0.17
+const HOP_SECONDS := 0.26
 const TURN_SECONDS := 0.09
 
+@onready var _map_view: TextureRect = $MapView
+@onready var _world: SubViewport = $WorldViewport
+@onready var _terrain: Terrain = $WorldViewport/Terrain
+@onready var _player: PlayerMarker = $WorldViewport/Player
+@onready var _camera: Camera2D = $WorldViewport/Camera2D
 @onready var _direction_pad = $DirectionPad
 @onready var _keyboard_hint: Label = $KeyboardHint
 
-var _cell := Vector2i(2, 2)
+var _cell := Terrain.SPAWN
 var _previous_cell := _cell
+var _step_duration := STEP_SECONDS
 var _step_elapsed := STEP_SECONDS
 var _facing := Vector2i.DOWN
 var _turn_remaining := 0.0
 var _queued_direction := Vector2i.ZERO
 var _held_keys: Array[Vector2i] = []
 var _touch_direction := Vector2i.ZERO
-var _board_origin := Vector2.ZERO
-var _cell_size := 1.0
 
 
 func _ready() -> void:
+	_map_view.texture = _world.get_texture()
+	_camera.limit_left = 0
+	_camera.limit_top = 0
+	_camera.limit_right = Terrain.BOUNDS.end.x * Terrain.TILE_SIZE
+	_camera.limit_bottom = Terrain.BOUNDS.end.y * Terrain.TILE_SIZE
+	_update_world_positions()
+	_camera.force_update_scroll()
 	_direction_pad.visible = _has_mobile_controls()
 	_keyboard_hint.visible = not _direction_pad.visible
 	_direction_pad.direction_changed.connect(_on_touch_direction_changed)
@@ -67,9 +75,8 @@ func _layout_map() -> void:
 	else:
 		area.size.y -= 36.0
 
-	_cell_size = maxf(1.0, floorf(minf(area.size.x / BOARD.size.x, area.size.y / BOARD.size.y)))
-	_board_origin = (area.get_center() - Vector2(BOARD.size) * _cell_size * 0.5).floor()
-	queue_redraw()
+	_map_view.position = area.position
+	_map_view.size = area.size
 
 
 func _input(event: InputEvent) -> void:
@@ -102,12 +109,12 @@ func _on_touch_direction_changed(direction: Vector2i, pressed: bool) -> void:
 	elif direction != Vector2i.ZERO:
 		# A slide replaces the old direction, including a tap queued mid-step.
 		_queued_direction = Vector2i.ZERO
-		if _step_elapsed >= STEP_SECONDS:
+		if _step_elapsed >= _step_duration:
 			_turn_or_step(direction)
 
 
 func _press_direction(direction: Vector2i) -> void:
-	if _step_elapsed < STEP_SECONDS:
+	if _step_elapsed < _step_duration:
 		_queued_direction = direction
 	else:
 		# A second press in the direction we're already facing can walk immediately.
@@ -118,10 +125,10 @@ func _press_direction(direction: Vector2i) -> void:
 
 func _process(delta: float) -> void:
 	_turn_remaining = maxf(0.0, _turn_remaining - delta)
-	if _step_elapsed < STEP_SECONDS:
-		_step_elapsed = minf(_step_elapsed + delta, STEP_SECONDS)
-		queue_redraw()
-		if _step_elapsed < STEP_SECONDS:
+	if _step_elapsed < _step_duration:
+		_step_elapsed = minf(_step_elapsed + delta, _step_duration)
+		_update_world_positions()
+		if _step_elapsed < _step_duration:
 			return
 
 	if _queued_direction != Vector2i.ZERO:
@@ -138,42 +145,24 @@ func _turn_or_step(direction: Vector2i) -> void:
 	if direction != _facing:
 		_facing = direction
 		_turn_remaining = TURN_SECONDS
-		queue_redraw()
+		_player.facing = direction
 		return
 	if _turn_remaining > 0.0:
 		return
 
-	var target := _cell + direction
-	if not BOARD.has_point(target) or target in BLOCKED_CELLS:
+	var target := _terrain.step_destination(_cell, direction)
+	if target == _cell:
 		return
 	_previous_cell = _cell
 	_cell = target
+	_step_duration = HOP_SECONDS if target != _previous_cell + direction else STEP_SECONDS
 	_step_elapsed = 0.0
-	queue_redraw()
 
 
-func _draw() -> void:
-	var tile_size := Vector2.ONE * _cell_size
-	var board_rect := Rect2(_board_origin, Vector2(BOARD.size) * _cell_size)
-	draw_rect(board_rect.grow(2.0), Color("#566977"))
-	for y in BOARD.size.y:
-		for x in BOARD.size.x:
-			var cell := Vector2i(x, y)
-			var rect := Rect2(_board_origin + Vector2(cell) * _cell_size, tile_size).grow(-1.0)
-			var color := Color("#263b40") if (x + y) % 2 == 0 else Color("#2b4247")
-			if cell in BLOCKED_CELLS:
-				color = Color("#556378")
-			draw_rect(rect, color)
-
-	var player_cell := Vector2(_previous_cell).lerp(Vector2(_cell), _step_elapsed / STEP_SECONDS)
-	var player_rect := Rect2(_board_origin + player_cell * _cell_size, tile_size).grow(-_cell_size * 0.22)
-	draw_rect(player_rect, Color("#dc4145"))
-	var center := player_rect.get_center()
-	var forward := Vector2(_facing) * player_rect.size.x * 0.28
-	var sideways := forward.orthogonal() * 0.69
-	var tip := center + forward
-	var color := Color("#fff4e8")
-	var line_width := maxf(1.0, player_rect.size.x * 0.08)
-	draw_line(center - forward, tip, color, line_width, true)
-	draw_line(tip, center + sideways, color, line_width, true)
-	draw_line(tip, center - sideways, color, line_width, true)
+func _update_world_positions() -> void:
+	var progress := _step_elapsed / _step_duration
+	var tile := Vector2(_previous_cell).lerp(Vector2(_cell), progress)
+	var ground_position := (tile + Vector2(0.5, 0.5)) * Terrain.TILE_SIZE
+	var lift := 5.0 * sin(progress * PI) if _step_duration == HOP_SECONDS else 0.0
+	_player.position = ground_position - Vector2(0.0, lift)
+	_camera.position = ground_position
