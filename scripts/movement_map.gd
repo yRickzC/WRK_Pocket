@@ -2,6 +2,7 @@ extends Control
 
 const Terrain := preload("res://scripts/test_terrain.gd")
 const PlayerMarker := preload("res://scripts/player_marker.gd")
+const WebLandscape := preload("res://scripts/web_landscape.gd")
 const KEY_DIRECTIONS := {
 	KEY_W: Vector2i.UP,
 	KEY_A: Vector2i.LEFT,
@@ -9,7 +10,7 @@ const KEY_DIRECTIONS := {
 	KEY_D: Vector2i.RIGHT,
 }
 const STEP_SECONDS := 0.17
-const HOP_SECONDS := 0.26
+const HOP_SECONDS := 0.46
 const TURN_SECONDS := 0.09
 const SHORT_VIEW_TILES := 10
 
@@ -40,6 +41,8 @@ func _ready() -> void:
 	_camera.limit_bottom = Terrain.BOUNDS.end.y * Terrain.TILE_SIZE
 	_update_world_positions()
 	_direction_pad.visible = _has_mobile_controls()
+	if _direction_pad.visible and OS.has_feature("web"):
+		WebLandscape.enable()
 	_keyboard_hint.visible = not _direction_pad.visible
 	_direction_pad.direction_changed.connect(_on_touch_direction_changed)
 	resized.connect(_layout_map)
